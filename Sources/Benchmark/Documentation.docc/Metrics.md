@@ -39,9 +39,13 @@ Currently supported metrics are:
 - term `writeBytesPhysical`: The number of bytes physicall written to a block device (i.e. disk) -- Linux only
 - term `instructions`: The number of instructions executed -- on Linux using perf_events, for macOS using rusage()
 - term `cycles`: The number of CPU cycles elapsed. macOS uses `proc_pid_rusage` (`ri_cycles`), and Linux counts user-space cycles through perf when the hardware event is available.
+- term `branchMissRate`: The percentage of user-space branches that were mispredicted, from 0 to 100. Linux reads both PMU counters through perf. macOS uses kperf to read the calling thread's PMU counters and skips samples that start and end on different threads. Benchmark runs continue when the required PMU counters are unavailable.
 - term `retainCount`: The number of retain calls (ARC)
 - term `releaseCount`: The number of release calls (ARC)
 - term `retainReleaseDelta`: abs(retainCount - releaseCount) - if this is non-zero, it would typically mean the benchmark has a retain cycle (use Memory Graph Debugger to troubleshoot)
+
+PMU counters such as branch-missed normally require root privileges on macOS. SwiftPM's plugin sandbox can block PMU counter access even as root.
+For trusted packages, consider using `sudo` and/or `--disable-sandbox`. For example, `sudo swift package --disable-sandbox benchmark`.
 
 Additionally, _custom metrics_ are supported `custom(_ name: String, polarity: Polarity = .prefersSmaller, useScalingFactor: Bool = true)` as outlined in the writing benchmarks documentation.
 

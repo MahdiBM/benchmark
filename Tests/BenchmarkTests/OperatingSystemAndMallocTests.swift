@@ -80,6 +80,11 @@ final class OperatingSystemAndMallocTests: XCTestCase {
         blackHole(operatingSystemStatsProducer.metricSupported(.writeBytesPhysical))
         blackHole(operatingSystemStatsProducer.metricSupported(.instructions))
         blackHole(operatingSystemStatsProducer.metricSupported(.cycles))
+        #if os(macOS)
+        XCTAssertNil(operatingSystemStatsProducer.branchCounterWarning(for: []))
+        #elseif canImport(Darwin)
+        XCTAssertFalse(operatingSystemStatsProducer.metricSupported(.branchMissRate))
+        #endif
         blackHole(operatingSystemStatsProducer.metricSupported(.throughput))
     }
 

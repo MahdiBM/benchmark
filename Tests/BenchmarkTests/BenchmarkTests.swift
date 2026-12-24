@@ -132,7 +132,7 @@ final class BenchmarkTests: XCTestCase {
         await benchmark?.run()
     }
 
-    func testExecutorMeasuresCycles() async throws {
+    func testExecutorMeasuresPerformanceCounters() async throws {
         let executor = BenchmarkExecutor(quiet: true)
         let producer = executor.operatingSystemStatsProducer
         #if canImport(Darwin)
@@ -143,20 +143,29 @@ final class BenchmarkTests: XCTestCase {
         Benchmark.testSkipBenchmarkRegistrations = true
         defer { Benchmark.testSkipBenchmarkRegistrations = false }
 
-        for metrics: [BenchmarkMetric] in [[.cycles], [.cycles, .instructions], [.instructions], [.wallClock, .instructions, .cycles]] {
+        let branches = (0..<10_000).map { _ in Bool.random() }
+        for metrics: [BenchmarkMetric] in [
+            [.cycles], [.cycles, .instructions], [.branchMissRate], [.branchMissRate, .wallClock],
+            [.branchMissRate, .cycles, .instructions], [.instructions], [.wallClock, .instructions, .cycles],
+        ] {
             let benchmark = try XCTUnwrap(
                 Benchmark(
-                    "testExecutorMeasuresCycles",
+                    "testExecutorMeasuresPerformanceCounters",
                     configuration: .init(metrics: metrics, warmupIterations: 0, maxIterations: 3)
                 ) { benchmark in
                     benchmark.startMeasurement()
-                    for value in 0..<10_000 {
+                    for value in branches where value {
                         blackHole(value)
                     }
                     benchmark.stopMeasurement()
                 }
             )
             let results = await executor.run(benchmark)
+            #if os(macOS)
+            let omitted = metrics.contains(.branchMissRate) && !producer.metricSupported(.branchMissRate)
+            XCTAssertEqual(producer.branchCounterWarning(for: results) != nil, omitted)
+            XCTAssertNil(producer.makePerformanceCounters().branches.value)
+            #endif
             XCTAssertEqual(Set(results.map(\.metric)), Set(metrics.filter(producer.metricSupported)))
             for result in results {
                 XCTAssertGreaterThan(result.statistics.average, 0)

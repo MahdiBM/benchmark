@@ -126,6 +126,9 @@ final class OperatingSystemStatsProducer: Sendable {
         if metrics.contains(.cycles) {
             mask |= CUnsignedInt(CLinuxPerformanceCounterCycles)
         }
+        if metrics.contains(.branchMissRate) {
+            mask |= CUnsignedInt(CLinuxPerformanceCounterBranches) | CUnsignedInt(CLinuxPerformanceCounterBranchMisses)
+        }
         performanceCounterMask = mask
         sampling.withLock { $0.metrics = metrics }
     }
@@ -189,6 +192,9 @@ final class OperatingSystemStatsProducer: Sendable {
             return CLinuxPerformanceCountersSupported() & CUnsignedInt(CLinuxPerformanceCounterInstructions) != 0
         case .cycles:
             return CLinuxPerformanceCountersSupported() & CUnsignedInt(CLinuxPerformanceCounterCycles) != 0
+        case .branchMissRate:
+            let mask = CUnsignedInt(CLinuxPerformanceCounterBranches) | CUnsignedInt(CLinuxPerformanceCounterBranchMisses)
+            return CLinuxPerformanceCountersSupported() & mask == mask
         case .syscalls:
             return false
         case .contextSwitches:
@@ -287,6 +293,16 @@ final class OperatingSystemStatsProducer: Sendable {
                 value: counters & CUnsignedInt(CLinuxPerformanceCounterCycles) != 0 ? performanceCounters.cycles.value : nil,
                 timeEnabled: performanceCounters.cycles.timeEnabled,
                 timeRunning: performanceCounters.cycles.timeRunning
+            ),
+            branches: .init(
+                value: counters & CUnsignedInt(CLinuxPerformanceCounterBranches) != 0 ? performanceCounters.branches.value : nil,
+                timeEnabled: performanceCounters.branches.timeEnabled,
+                timeRunning: performanceCounters.branches.timeRunning
+            ),
+            branchMisses: .init(
+                value: counters & CUnsignedInt(CLinuxPerformanceCounterBranchMisses) != 0 ? performanceCounters.branchMisses.value : nil,
+                timeEnabled: performanceCounters.branchMisses.timeEnabled,
+                timeRunning: performanceCounters.branchMisses.timeRunning
             )
         )
     }

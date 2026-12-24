@@ -249,6 +249,12 @@ public struct BenchmarkResult: Codable, Comparable, Equatable, Sendable {
     public var tags: [String: String]
     public var statistics: Statistics
 
+    package var histogramDescription: String {
+        var text = ""
+        statistics.histogram.outputPercentileDistribution(to: &text, outputValueUnitScalingRatio: metric.histogramScale)
+        return text
+    }
+
     public var scaledTimeUnits: BenchmarkTimeUnits {
         switch timeUnits {
         case .nanoseconds:
@@ -342,7 +348,7 @@ public struct BenchmarkResult: Codable, Comparable, Equatable, Sendable {
 
     // Scale a value according to timeunit/scaling factors in play
     public func scale(_ value: Int) -> Int {
-        if metric == .throughput {
+        if metric == .throughput || metric.isPercentage {
             return normalize(value)
         }
 
@@ -353,6 +359,7 @@ public struct BenchmarkResult: Codable, Comparable, Equatable, Sendable {
 
     // Scale a value to the appropriate unit (from ns/count -> )
     public func normalize(_ value: Int) -> Int {
+        if metric.isPercentage { return value }
         var roundedValue = ((Double(value) * 1_000.0) / Double(timeUnits.divisor)) / 1_000.0
         roundedValue.round(.toNearestOrEven)
         return Int(roundedValue)
@@ -386,6 +393,7 @@ public struct BenchmarkResult: Codable, Comparable, Equatable, Sendable {
     /// what `scale(_:)` (when `scaled`) or `normalize(_:)` use, so two results can be compared to find
     /// the one with the finer unit before presenting them side by side.
     public func presentationUnitDivisor(scaled: Bool) -> Int {
+        if metric.isPercentage { return Int(metric.histogramScale) }
         if metric == .throughput {
             return scaledScalingFactor.rawValue
         }
@@ -396,12 +404,14 @@ public struct BenchmarkResult: Codable, Comparable, Equatable, Sendable {
     }
 
     public func normalizeCompare(_ value: Int) -> Int {
+        if metric.isPercentage { return value }
         var roundedValue = ((Double(value) * 1_000.0) / Double(timeUnits.factor)) / 1_000.0
         roundedValue.round(.toNearestOrEven)
         return Int(roundedValue)
     }
 
     public var unitDescription: String {
+        if metric.isPercentage { return "%" }
         if metric.countable {
             let statisticsUnit = Statistics.Units(timeUnits)
             if statisticsUnit == .count {
@@ -413,6 +423,7 @@ public struct BenchmarkResult: Codable, Comparable, Equatable, Sendable {
     }
 
     public var unitDescriptionPretty: String {
+        if metric.isPercentage { return "(\(unitDescription))" }
         if metric == .throughput {
             return "(\(scaledScalingFactor.description))"
         }
@@ -427,6 +438,7 @@ public struct BenchmarkResult: Codable, Comparable, Equatable, Sendable {
     }
 
     public var scaledUnitDescriptionPretty: String {
+        if metric.isPercentage { return unitDescriptionPretty }
         if metric == .throughput {
             if scalingFactor == .one {
                 return "*"

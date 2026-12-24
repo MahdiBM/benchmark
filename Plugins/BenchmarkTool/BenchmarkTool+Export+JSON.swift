@@ -38,18 +38,20 @@ extension BenchmarkTool {
                         if stdDeviation > 0 {
                             //range = String(format: "± %.3f", stdDeviation)
                             if p80 != p95 {
+                                let p80 = result.metric.formattedValue(p80)
+                                let p95 = result.metric.formattedValue(p95)
                                 extra = "80th percentile: \(p80)\n95th percentile: \(p95)"
                             }
                         }
 
-                        let unit = result.metric.countable
+                        let unit = result.metric.countable && !result.metric.isPercentage
                             ? Statistics.Units(result.timeUnits).description
-                            : result.timeUnits.description
+                            : result.unitDescription
 
                         allBenchmarks.append(BenchmarkJSON(
                             name: fullName,
                             unit: unit,
-                            value: Double(p99),
+                            value: Double(p99) / result.metric.histogramScale,
                             range: range,
                             extra: extra
                         ))

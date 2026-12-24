@@ -25,35 +25,39 @@ extension JMHPrimaryMetric {
         let z999 = 3.291
         let error = z999 * histogram.stdDeviation / .sqrt(Double(histogram.totalCount))
 
-        let score = histogram.mean
+        let score = result.metric.isPercentage ? min(histogram.mean, Double(histogram.maxRecorded)) : histogram.mean
 
         let percentiles = [0.0, 50.0, 90.0, 95.0, 99.0, 99.9, 99.99, 99.999, 99.9999, 100.0]
         var percentileValues: [String: Double] = [:]
         var recordedValues: [Double] = []
         //        let factor = 1 // result.metric == .throughput ? 1 : 1_000_000_000 / result.timeUnits.rawValue
-        let factor = result.metric.countable == false ? 1_000 : 1
+        let factor = result.metric.countable ? result.metric.histogramScale : 1_000
 
         for p in percentiles {
             percentileValues[String(p)] = Statistics.roundToDecimalPlaces(
-                Double(histogram.valueAtPercentile(p)) / Double(factor),
+                Double(histogram.valueAtPercentile(p)) / factor,
                 3
             )
         }
 
         for value in histogram.recordedValues() {
+            let sample = result.metric.isPercentage ? min(value.value, histogram.maxRecorded) : value.value
             for _ in 0..<value.count {
-                recordedValues.append(Statistics.roundToDecimalPlaces(Double(value.value) / Double(factor), 3))
+                recordedValues.append(Statistics.roundToDecimalPlaces(Double(sample) / factor, 3))
             }
         }
 
-        self.score = Statistics.roundToDecimalPlaces(score / Double(factor), 3)
-        scoreError = Statistics.roundToDecimalPlaces(error / Double(factor), 3)
-        scoreConfidence = [
-            Statistics.roundToDecimalPlaces(score - error) / Double(factor),
-            Statistics.roundToDecimalPlaces(score + error) / Double(factor),
+        self.score = Statistics.roundToDecimalPlaces(score / factor, 3)
+        scoreError = Statistics.roundToDecimalPlaces(error / factor, 3)
+        let confidence = [
+            Statistics.roundToDecimalPlaces(score - error) / factor,
+            Statistics.roundToDecimalPlaces(score + error) / factor,
         ]
+        scoreConfidence = result.metric.isPercentage ? confidence.map { min(max($0, 0), 100) } : confidence
         scorePercentiles = percentileValues
-        if result.metric.countable {
+        if result.metric.isPercentage {
+            scoreUnit = result.unitDescription
+        } else if result.metric.countable {
             scoreUnit = result.metric == .throughput ? "# / s" : "#"
         } else {
             scoreUnit = "μs" // result.timeUnits.description

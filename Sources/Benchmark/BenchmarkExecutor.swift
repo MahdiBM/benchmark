@@ -103,6 +103,11 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
         var arcStatsRequested = false
         var operatingSystemMetricsRequested: Set<BenchmarkMetric> = []
 
+        #if os(macOS)
+        operatingSystemStatsProducer.configurePerformanceCounters(benchmark.configuration.metrics)
+        defer { operatingSystemStatsProducer.disableBranchCounters() }
+        #endif
+
         // Create metric statistics as needed
         benchmark.configuration.metrics.forEach { metric in
             switch metric {
@@ -111,6 +116,14 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
             case .wallClock, .cpuUser, .cpuTotal, .cpuSystem:
                 let units = Statistics.Units(benchmark.configuration.timeUnits)
                 statistics[metric.index] = Statistics(units: units)
+            case .branchMissRate:
+                if operatingSystemStatsProducer.metricSupported(metric) {
+                    statistics[metric.index] = Statistics(
+                        maximumMeasurement: Int(100 * metric.histogramScale),
+                        numberOfSignificantDigits: .five,
+                        units: .count
+                    )
+                }
             default:
                 if operatingSystemStatsProducer.metricSupported(metric) == true {
                     statistics[metric.index] = Statistics(prefersLarger: metric.polarity == .prefersLarger)
@@ -163,9 +176,10 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
 
         let instructionsRequested = operatingSystemMetricsRequested.contains(.instructions)
         let cyclesRequested = operatingSystemMetricsRequested.contains(.cycles)
+        let branchMissRateRequested = operatingSystemMetricsRequested.contains(.branchMissRate)
         var timingOverheadInInstructions: UInt64?
         var timingOverheadInCycles: UInt64?
-        if performanceCountersRequested {
+        if instructionsRequested || cyclesRequested {
             let warmupMeasurements = 3
             let numberOfMeasurements = 256
             operatingSystemStatsProducer.enablePerformanceCounters()
@@ -444,6 +458,10 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
                     )
                 {
                     statistics[BenchmarkMetric.cycles.index].add(Int(clamping: cycles))
+                }
+                if branchMissRateRequested, let rate = startPerformanceCounters.branchMissRate(to: stopPerformanceCounters) {
+                    let metric = BenchmarkMetric.branchMissRate
+                    statistics[metric.index].add(Int((rate * metric.histogramScale).rounded()))
                 }
             }
         }

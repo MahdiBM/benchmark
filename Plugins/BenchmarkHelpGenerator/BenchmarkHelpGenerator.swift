@@ -44,6 +44,7 @@ let availableMetrics = [
     "writeBytesPhysical",
     "instructions",
     "cycles",
+    "branchMissRate",
     "retainCount",
     "releaseCount",
     "retainReleaseDelta",

@@ -26,7 +26,8 @@
 #endif
 
 #define MAX_CORE_PMUS 8
-#define ALL_PERFORMANCE_COUNTERS (CLinuxPerformanceCounterInstructions | CLinuxPerformanceCounterCycles)
+#define INSTRUCTION_AND_CYCLE_COUNTERS (CLinuxPerformanceCounterInstructions | CLinuxPerformanceCounterCycles)
+#define BRANCH_COUNTERS (CLinuxPerformanceCounterBranches | CLinuxPerformanceCounterBranchMisses)
 
 static void CLinuxPerformanceCountersInit(void);
 static void CLinuxPerformanceCountersDeinit(void);
@@ -49,13 +50,20 @@ void myDestructor(void) {
     CLinuxPerformanceCountersDeinit();
 }
 
+/// @brief The leader and member file descriptors for a two-event group.
+struct performance_counter_group_fds {
+    int leader;
+    int member;
+};
+
 /// @brief Performance counter file descriptors for one core PMU.
 ///
 /// One counter per requested event per core PMU, following the calling thread and its
 /// descendants on any CPU (cpu = -1), the way `perf stat <cmd>` counts.
 /// That is a single PMU on AMD, non-hybrid Intel and most Arm hosts, and one
-/// per core type on hybrid CPUs (e.g. cpu_core and cpu_atom). Both events can
-/// be read together when the PMU supports grouping them.
+/// per core type on hybrid CPUs (e.g. cpu_core and cpu_atom). Instructions and
+/// cycles can be read together, as can branches and branch misses, when the PMU
+/// supports grouping them.
 ///
 /// Counting with one counter per CPU instead costs one read() per online CPU for
 /// every sample, and the stop read is inside the timed window: on a 96 CPU host
@@ -63,8 +71,10 @@ void myDestructor(void) {
 struct performance_counter_fds {
     int instructions;
     int cycles;
-    int groupLeader;
-    int groupMember;
+    int branches;
+    int branchMisses;
+    struct performance_counter_group_fds instructionAndCycleGroup;
+    struct performance_counter_group_fds branchGroup;
 };
 
 /// @brief File descriptors for each core PMU and the counters supported by all of them.
@@ -79,8 +89,8 @@ struct performance_counter_group_read {
     unsigned long long count;
     unsigned long long timeEnabled;
     unsigned long long timeRunning;
-    unsigned long long instructions;
-    unsigned long long cycles;
+    unsigned long long first;
+    unsigned long long second;
 };
 
 /// @brief Opens a performance counter for the calling thread and its descendants.
@@ -109,39 +119,60 @@ static int openPerformanceCounter(unsigned long long config, int groupFD, unsign
     return (int)syscall(SYS_perf_event_open, &pe, 0, -1, groupFD, 0);
 }
 
-/// @brief Opens instruction and cycle counters for one core PMU.
+/// @brief Opens and probes a two-event group on one core PMU.
+/// @param firstConfig Hardware event for the group leader, including the extended PMU type if needed.
+/// @param secondConfig Hardware event for the group member, including the extended PMU type if needed.
+/// @return Group file descriptors, both set to -1 if the group could not be opened or read.
+static struct performance_counter_group_fds openPerformanceCounterGroup(unsigned long long firstConfig, unsigned long long secondConfig) {
+    struct performance_counter_group_fds fds = {
+        .leader = openPerformanceCounter(firstConfig, -1, PERF_FORMAT_GROUP),
+        .member = -1,
+    };
+    if (fds.leader != -1) {
+        struct performance_counter_group_read group;
+        fds.member = openPerformanceCounter(secondConfig, fds.leader, 0);
+        if (fds.member == -1
+            || read(fds.leader, &group, sizeof(group)) != (ssize_t)sizeof(group)
+            || group.count != 2) {
+            if (fds.member != -1) {
+                close(fds.member);
+                fds.member = -1;
+            }
+            close(fds.leader);
+            fds.leader = -1;
+        }
+    }
+    return fds;
+}
+
+/// @brief Opens performance counters for one core PMU.
 /// @param config PMU type shifted by PERF_PMU_TYPE_SHIFT, or 0 for plain hardware counters.
 static void openPMUCounters(unsigned long long config) {
     unsigned long long instructionsConfig = config | PERF_COUNT_HW_INSTRUCTIONS;
     unsigned long long cyclesConfig = config | PERF_COUNT_HW_CPU_CYCLES;
+    unsigned long long branchesConfig = config | PERF_COUNT_HW_BRANCH_INSTRUCTIONS;
+    unsigned long long branchMissesConfig = config | PERF_COUNT_HW_BRANCH_MISSES;
     struct performance_counter_fds fds = {
         .instructions = openPerformanceCounter(instructionsConfig, -1, 0),
         .cycles = openPerformanceCounter(cyclesConfig, -1, 0),
-        .groupLeader = -1,
-        .groupMember = -1,
+        .branches = openPerformanceCounter(branchesConfig, -1, 0),
+        .branchMisses = openPerformanceCounter(branchMissesConfig, -1, 0),
+        .instructionAndCycleGroup = {.leader = -1, .member = -1},
+        .branchGroup = {.leader = -1, .member = -1},
     };
     unsigned int supported = (fds.instructions != -1 ? CLinuxPerformanceCounterInstructions : 0)
-        | (fds.cycles != -1 ? CLinuxPerformanceCounterCycles : 0);
+        | (fds.cycles != -1 ? CLinuxPerformanceCounterCycles : 0)
+        | (fds.branches != -1 ? CLinuxPerformanceCounterBranches : 0)
+        | (fds.branchMisses != -1 ? CLinuxPerformanceCounterBranchMisses : 0);
     if (!supported) {
         return;
     }
 
-    if (supported == ALL_PERFORMANCE_COUNTERS) {
-        fds.groupLeader = openPerformanceCounter(instructionsConfig, -1, PERF_FORMAT_GROUP);
+    if ((supported & INSTRUCTION_AND_CYCLE_COUNTERS) == INSTRUCTION_AND_CYCLE_COUNTERS) {
+        fds.instructionAndCycleGroup = openPerformanceCounterGroup(instructionsConfig, cyclesConfig);
     }
-    if (fds.groupLeader != -1) {
-        struct performance_counter_group_read group;
-        fds.groupMember = openPerformanceCounter(cyclesConfig, fds.groupLeader, 0);
-        if (fds.groupMember == -1
-            || read(fds.groupLeader, &group, sizeof(group)) != (ssize_t)sizeof(group)
-            || group.count != 2) {
-            if (fds.groupMember != -1) {
-                close(fds.groupMember);
-                fds.groupMember = -1;
-            }
-            close(fds.groupLeader);
-            fds.groupLeader = -1;
-        }
+    if ((supported & BRANCH_COUNTERS) == BRANCH_COUNTERS) {
+        fds.branchGroup = openPerformanceCounterGroup(branchesConfig, branchMissesConfig);
     }
 
     if (performanceCountersContext.count == 0) {
@@ -209,7 +240,7 @@ static int openPerCorePMUCounters(void) {
     return performanceCountersContext.count;
 }
 
-/// @brief Opens instruction and cycle counters independently so either can be used on its own.
+/// @brief Opens performance counters independently so each can be used on its own.
 static void CLinuxPerformanceCountersInit(void) {
     // A host with a single `cpu` PMU (x86 that is not hybrid) needs only plain counters.
     if (access("/sys/bus/event_source/devices/cpu", F_OK) != 0 && openPerCorePMUCounters() > 0) {
@@ -223,7 +254,11 @@ static void CLinuxPerformanceCountersInit(void) {
 static void CLinuxPerformanceCountersDeinit(void) {
     for (int i = 0; i < performanceCountersContext.count; i++) {
         const struct performance_counter_fds *pmu = &performanceCountersContext.pmus[i];
-        const int fds[] = {pmu->instructions, pmu->cycles, pmu->groupMember, pmu->groupLeader};
+        const int fds[] = {
+            pmu->instructions, pmu->cycles, pmu->branches, pmu->branchMisses,
+            pmu->instructionAndCycleGroup.member, pmu->instructionAndCycleGroup.leader,
+            pmu->branchGroup.member, pmu->branchGroup.leader,
+        };
         for (size_t j = 0; j < sizeof(fds) / sizeof(fds[0]); j++) {
             if (fds[j] != -1) {
                 close(fds[j]);
@@ -247,14 +282,26 @@ static void controlPerformanceCounters(unsigned int counters, unsigned long comm
     counters &= CLinuxPerformanceCountersSupported();
     for (int i = 0; i < performanceCountersContext.count; i++) {
         const struct performance_counter_fds *pmu = &performanceCountersContext.pmus[i];
-        if (counters == ALL_PERFORMANCE_COUNTERS && pmu->groupLeader != -1) {
-            ioctl(pmu->groupLeader, command, PERF_IOC_FLAG_GROUP);
+        if ((counters & INSTRUCTION_AND_CYCLE_COUNTERS) == INSTRUCTION_AND_CYCLE_COUNTERS && pmu->instructionAndCycleGroup.leader != -1) {
+            ioctl(pmu->instructionAndCycleGroup.leader, command, PERF_IOC_FLAG_GROUP);
         } else {
             if (counters & CLinuxPerformanceCounterInstructions) {
                 ioctl(pmu->instructions, command, 0);
             }
             if (counters & CLinuxPerformanceCounterCycles) {
                 ioctl(pmu->cycles, command, 0);
+            }
+        }
+        if (counters & BRANCH_COUNTERS) {
+            if ((counters & BRANCH_COUNTERS) == BRANCH_COUNTERS && pmu->branchGroup.leader != -1) {
+                ioctl(pmu->branchGroup.leader, command, PERF_IOC_FLAG_GROUP);
+            } else {
+                if (counters & CLinuxPerformanceCounterBranches) {
+                    ioctl(pmu->branches, command, 0);
+                }
+                if (counters & CLinuxPerformanceCounterBranchMisses) {
+                    ioctl(pmu->branchMisses, command, 0);
+                }
             }
         }
     }
@@ -296,6 +343,34 @@ static void addPerformanceCounter(struct performanceCounter *total, struct perfo
     }
 }
 
+/// @brief Reads one counter and adds its reading to the event total.
+/// @param fd Counter file descriptor.
+/// @param total Pointer to the accumulated reading for the event.
+/// @return 1 if the read succeeded, or 0 if it failed or was incomplete.
+static int readPerformanceCounter(int fd, struct performanceCounter *total) {
+    struct performanceCounter counter;
+    if (read(fd, &counter, sizeof(counter)) != (ssize_t)sizeof(counter)) {
+        return 0;
+    }
+    addPerformanceCounter(total, counter);
+    return 1;
+}
+
+/// @brief Reads two counters as a group and adds their readings to the event totals.
+/// @param fd Group leader file descriptor.
+/// @param firstTotal Pointer to the accumulated reading for the group leader's event.
+/// @param secondTotal Pointer to the accumulated reading for the group member's event.
+/// @return 1 if the read succeeded, or 0 if it failed or was incomplete.
+static int readPerformanceCounterGroup(int fd, struct performanceCounter *firstTotal, struct performanceCounter *secondTotal) {
+    struct performance_counter_group_read group;
+    if (read(fd, &group, sizeof(group)) != (ssize_t)sizeof(group) || group.count != 2) {
+        return 0;
+    }
+    addPerformanceCounter(firstTotal, (struct performanceCounter){group.first, group.timeEnabled, group.timeRunning});
+    addPerformanceCounter(secondTotal, (struct performanceCounter){group.second, group.timeEnabled, group.timeRunning});
+    return 1;
+}
+
 /// @brief Reads the current values of the specified performance counters.
 /// @param counters Bitmask of performance counters to read.
 /// @param performanceCounters Only the fields for successfully read counters are updated.
@@ -307,31 +382,32 @@ unsigned int CLinuxPerformanceCountersCurrent(unsigned int counters, struct perf
 
     for (int i = 0; i < performanceCountersContext.count && valid; i++) {
         const struct performance_counter_fds *pmu = &performanceCountersContext.pmus[i];
-        if (counters == ALL_PERFORMANCE_COUNTERS && pmu->groupLeader != -1) {
-            struct performance_counter_group_read group;
-            if (read(pmu->groupLeader, &group, sizeof(group)) != (ssize_t)sizeof(group) || group.count != 2) {
-                return 0;
-            }
-            addPerformanceCounter(&totals.instructions,
-                                  (struct performanceCounter){group.instructions, group.timeEnabled, group.timeRunning});
-            addPerformanceCounter(&totals.cycles,
-                                  (struct performanceCounter){group.cycles, group.timeEnabled, group.timeRunning});
-            continue;
-        }
-
-        struct performanceCounter counter;
-        if (valid & CLinuxPerformanceCounterInstructions) {
-            if (read(pmu->instructions, &counter, sizeof(counter)) == (ssize_t)sizeof(counter)) {
-                addPerformanceCounter(&totals.instructions, counter);
+        if (valid & INSTRUCTION_AND_CYCLE_COUNTERS) {
+            if ((counters & INSTRUCTION_AND_CYCLE_COUNTERS) == INSTRUCTION_AND_CYCLE_COUNTERS && pmu->instructionAndCycleGroup.leader != -1) {
+                if (!readPerformanceCounterGroup(pmu->instructionAndCycleGroup.leader, &totals.instructions, &totals.cycles)) {
+                    valid &= ~INSTRUCTION_AND_CYCLE_COUNTERS;
+                }
             } else {
-                valid &= ~CLinuxPerformanceCounterInstructions;
+                if ((valid & CLinuxPerformanceCounterInstructions) && !readPerformanceCounter(pmu->instructions, &totals.instructions)) {
+                    valid &= ~CLinuxPerformanceCounterInstructions;
+                }
+                if ((valid & CLinuxPerformanceCounterCycles) && !readPerformanceCounter(pmu->cycles, &totals.cycles)) {
+                    valid &= ~CLinuxPerformanceCounterCycles;
+                }
             }
         }
-        if (valid & CLinuxPerformanceCounterCycles) {
-            if (read(pmu->cycles, &counter, sizeof(counter)) == (ssize_t)sizeof(counter)) {
-                addPerformanceCounter(&totals.cycles, counter);
+        if (valid & BRANCH_COUNTERS) {
+            if ((counters & BRANCH_COUNTERS) == BRANCH_COUNTERS && pmu->branchGroup.leader != -1) {
+                if (!readPerformanceCounterGroup(pmu->branchGroup.leader, &totals.branches, &totals.branchMisses)) {
+                    valid &= ~BRANCH_COUNTERS;
+                }
             } else {
-                valid &= ~CLinuxPerformanceCounterCycles;
+                if ((valid & CLinuxPerformanceCounterBranches) && !readPerformanceCounter(pmu->branches, &totals.branches)) {
+                    valid &= ~CLinuxPerformanceCounterBranches;
+                }
+                if ((valid & CLinuxPerformanceCounterBranchMisses) && !readPerformanceCounter(pmu->branchMisses, &totals.branchMisses)) {
+                    valid &= ~CLinuxPerformanceCounterBranchMisses;
+                }
             }
         }
     }
@@ -340,6 +416,12 @@ unsigned int CLinuxPerformanceCountersCurrent(unsigned int counters, struct perf
     }
     if (valid & CLinuxPerformanceCounterCycles) {
         performanceCounters->cycles = totals.cycles;
+    }
+    if (valid & CLinuxPerformanceCounterBranches) {
+        performanceCounters->branches = totals.branches;
+    }
+    if (valid & CLinuxPerformanceCounterBranchMisses) {
+        performanceCounters->branchMisses = totals.branchMisses;
     }
     return valid;
 }

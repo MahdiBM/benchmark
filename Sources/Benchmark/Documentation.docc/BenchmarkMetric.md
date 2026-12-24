@@ -37,6 +37,7 @@
 - ``BenchmarkMetric/allocatedResidentMemory``
 - ``BenchmarkMetric/instructions``
 - ``BenchmarkMetric/cycles``
+- ``BenchmarkMetric/branchMissRate``
 
 ### Memory Metrics
 

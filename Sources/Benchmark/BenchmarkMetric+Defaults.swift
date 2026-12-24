@@ -81,6 +81,7 @@ public extension BenchmarkMetric {
             .syscalls,
             .instructions,
             .cycles,
+            .branchMissRate,
         ]
         return metrics
     }
@@ -176,6 +177,7 @@ public extension BenchmarkMetric {
             .writeBytesPhysical,
             .instructions,
             .cycles,
+            .branchMissRate,
             .allocatedResidentMemory,
             .objectAllocCount,
             .retainCount,

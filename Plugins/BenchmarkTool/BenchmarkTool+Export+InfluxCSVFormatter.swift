@@ -28,7 +28,7 @@ struct TestMetricData: Codable {
     var metric: String
     var units: String
     var average: Double
-    var metricsdata: [Int]
+    var metricsdata: [String]
 }
 
 class InfluxCSVFormatter {
@@ -192,24 +192,16 @@ extension BenchmarkTool {
         test: BenchmarkResult,
         testName _: String
     ) -> TestMetricData {
-        var testData: [Int] = []
-
-        let percentiles = test.statistics
-
-        percentiles.percentiles()
-            .forEach { result in
-                testData.append(result)
-            }
-
+        let testData = test.statistics.percentiles()
         let totalValue = Double(testData.reduce(0, +))
         let totalCount = Double(testData.count)
-        let averageValue = (totalValue / totalCount)
+        let averageValue = (totalValue / totalCount) / test.metric.histogramScale
 
         return TestMetricData(
             metric: test.metric.description,
             units: test.unitDescription,
             average: averageValue,
-            metricsdata: testData
+            metricsdata: testData.map(test.metric.formattedValue)
         )
     }
 }

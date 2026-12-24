@@ -21,7 +21,7 @@ private struct ThresholdsTableEntry {
         case relativeOrRange(BenchmarkThreshold.RelativeOrRange)
     }
 
-    var description: String
+    var metric: BenchmarkMetric
     var value: Values
 }
 
@@ -40,16 +40,18 @@ extension BenchmarkTool {
             var columns: [Column] = []
             columns.reserveCapacity(4)
 
+            let metric = entry.metric
+            let description = metric.isPercentage ? "\(metric.description) (%)" : metric.description
             columns.append(
-                Column(title: "Metric", value: entry.description, width: maxDescriptionWidth, align: .left)
+                Column(title: "Metric", value: description, width: maxDescriptionWidth, align: .left)
             )
 
             switch entry.value {
             case .absolute(let p90, let absoluteTolerance, let relativeTolerance):
                 columns.append(contentsOf: [
-                    Column(title: "Threshold .p90", value: p90, width: percentileWidth, align: .right),
+                    Column(title: "Threshold .p90", value: metric.formattedValue(p90), width: percentileWidth, align: .right),
                     Column(title: "Allowed %", value: relativeTolerance, width: percentileWidth, align: .right),
-                    Column(title: "Allowed Δ", value: absoluteTolerance, width: percentileWidth, align: .right),
+                    Column(title: "Allowed Δ", value: metric.formattedValue(absoluteTolerance), width: percentileWidth, align: .right),
                 ])
             case .relativeOrRange(let relativeOrRange):
                 if let relative = relativeOrRange.relative {
@@ -57,7 +59,7 @@ extension BenchmarkTool {
                     columns.append(contentsOf: [
                         Column(
                             title: "Allowed %",
-                            value: "\(relative.base) ± \(tolerancePercentage)%",
+                            value: "\(metric.formattedValue(relative.base)) ± \(tolerancePercentage)%",
                             width: percentileWidth,
                             align: .right
                         )
@@ -65,8 +67,8 @@ extension BenchmarkTool {
                 }
                 if let range = relativeOrRange.range {
                     columns.append(contentsOf: [
-                        Column(title: "Allowed min", value: "\(range.min)", width: percentileWidth, align: .right),
-                        Column(title: "Allowed max", value: "\(range.max)", width: percentileWidth, align: .right),
+                        Column(title: "Allowed min", value: metric.formattedValue(range.min), width: percentileWidth, align: .right),
+                        Column(title: "Allowed max", value: metric.formattedValue(range.max), width: percentileWidth, align: .right),
                     ])
                 }
             }
@@ -92,7 +94,7 @@ extension BenchmarkTool {
 
                     tableEntries.append(
                         .init(
-                            description: threshold.key.description,
+                            metric: threshold.key,
                             value: .absolute(
                                 p90: value,
                                 absoluteTolerance: absoluteThreshold,
@@ -103,7 +105,7 @@ extension BenchmarkTool {
                 case .relativeOrRange(let relativeOrRange):
                     tableEntries.append(
                         .init(
-                            description: threshold.key.description,
+                            metric: threshold.key,
                             value: .relativeOrRange(relativeOrRange)
                         )
                     )

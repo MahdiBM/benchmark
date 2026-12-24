@@ -47,6 +47,25 @@ struct PerformanceCounters {
     var instructions = Counter()
     /// The number of CPU cycles elapsed
     var cycles = Counter()
+    /// The number of branch instructions
+    var branches = Counter()
+    /// The number of mispredicted branches
+    var branchMisses = Counter()
+    #if os(macOS)
+    var branchThreadID: UInt64?
+    #endif
+
+    func branchMissRate(to other: Self) -> Double? {
+        #if os(macOS)
+        guard branchThreadID == other.branchThreadID else { return nil }
+        #endif
+        guard let total = branches.delta(to: other.branches), total > 0,
+            let misses = branchMisses.delta(to: other.branchMisses, allowZero: true), misses <= total
+        else {
+            return nil
+        }
+        return Double(misses) / Double(total) * 100
+    }
 
     struct Counter {
         var value: UInt64?
@@ -56,10 +75,10 @@ struct PerformanceCounters {
         var timeRunning: UInt64 = 0
 
         /// The events counted between this reading and `other`, or nil when they were not all counted:
-        /// a read failed, the kernel multiplexed the counter out for part of the interval, or the count
-        /// did not advance.
-        func delta(to other: Self, overhead: UInt64 = 0) -> UInt64? {
-            guard let start = value, let stop = other.value, stop > start,
+        /// a read failed, the kernel multiplexed the counter out for part of the interval, the count
+        /// decreased, or the count did not advance and `allowZero` is false.
+        func delta(to other: Self, overhead: UInt64 = 0, allowZero: Bool = false) -> UInt64? {
+            guard let start = value, let stop = other.value, stop > start || (allowZero && stop == start),
                 other.timeEnabled >= timeEnabled, other.timeRunning >= timeRunning
             else {
                 return nil

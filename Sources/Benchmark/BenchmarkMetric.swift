@@ -105,6 +105,9 @@ public enum BenchmarkMetric: Hashable, Equatable, Codable, CustomStringConvertib
     case instructions
     /// The number of CPU cycles elapsed
     case cycles
+    /// The percentage of mispredicted user-space branches, from 0 to 100.
+    /// On macOS, reading these PMU counters for the calling thread normally requires root privileges.
+    case branchMissRate
     /// Number of object allocations (implicit retain of one) (ARC)
     case objectAllocCount
     /// Number of retains (ARC)
@@ -251,6 +254,8 @@ public extension BenchmarkMetric {
             return "Instructions"
         case .cycles:
             return "Cycles"
+        case .branchMissRate:
+            return "Branch miss rate"
         case .objectAllocCount:
             return "Object allocs"
         case .retainCount:
@@ -340,13 +345,15 @@ public extension BenchmarkMetric {
             return 32
         case .cycles:
             return 33
+        case .branchMissRate:
+            return 34
         default:
             return 0 // custom payloads must be stored in dictionary
         }
     }
 
     @_documentation(visibility: internal)
-    static var maxIndex: Int { 33 } //
+    static var maxIndex: Int { 34 } //
 
     // Used by the Benchmark Executor for efficient indexing into results
     @_documentation(visibility: internal)
@@ -418,6 +425,8 @@ public extension BenchmarkMetric {
             return .mallocFreeDelta
         case 33:
             return .cycles
+        case 34:
+            return .branchMissRate
         default:
             break
         }
@@ -487,6 +496,8 @@ public extension BenchmarkMetric {
             return "instructions"
         case .cycles:
             return "cycles"
+        case .branchMissRate:
+            return "branchMissRate"
         case .objectAllocCount:
             return "objectAllocCount"
         case .retainCount:
@@ -569,6 +580,8 @@ public extension BenchmarkMetric {
             self = BenchmarkMetric.instructions
         case "cycles":
             self = BenchmarkMetric.cycles
+        case "branchMissRate":
+            self = BenchmarkMetric.branchMissRate
         case "objectAllocCount":
             self = BenchmarkMetric.objectAllocCount
         case "retainCount":
@@ -580,6 +593,17 @@ public extension BenchmarkMetric {
         default:
             self = BenchmarkMetric.custom(argument)
         }
+    }
+}
+
+package extension BenchmarkMetric {
+    var isPercentage: Bool {
+        if case .branchMissRate = self { return true }
+        return false
+    }
+
+    var histogramScale: Double {
+        isPercentage ? 1_000 : 1
     }
 }
 

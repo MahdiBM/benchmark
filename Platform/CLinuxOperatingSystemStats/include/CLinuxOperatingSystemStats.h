@@ -47,10 +47,14 @@ struct performanceCounter {
 struct performanceCounters {
     struct performanceCounter instructions;
     struct performanceCounter cycles;
+    struct performanceCounter branches;
+    struct performanceCounter branchMisses;
 } performanceCounters;
 
 #define CLinuxPerformanceCounterInstructions 1
 #define CLinuxPerformanceCounterCycles 2
+#define CLinuxPerformanceCounterBranches 4
+#define CLinuxPerformanceCounterBranchMisses 8
 
 unsigned int CLinuxPerformanceCountersSupported(void);
 unsigned int CLinuxPerformanceCountersCurrent(unsigned int counters, struct performanceCounters *performanceCounters);

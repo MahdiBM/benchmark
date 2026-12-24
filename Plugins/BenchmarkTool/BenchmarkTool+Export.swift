@@ -194,10 +194,9 @@ extension BenchmarkTool {
         case .histogram:
             try baseline.results.forEach { key, results in
                 try results.forEach { values in
-                    let outputString = values.statistics.histogram
                     let description = values.metric.rawDescription
                     try write(
-                        exportData: "\(outputString)",
+                        exportData: values.histogramDescription,
                         fileName: cleanupStringForShellSafety(
                             "\(baselineName).\(key.target).\(key.name).\(description).histogram.txt"
                         )
@@ -220,8 +219,10 @@ extension BenchmarkTool {
 
                     histogram.recordedValues()
                         .forEach { value in
+                            let sample = values.metric.isPercentage ? min(value.value, histogram.maxRecorded) : value.value
+                            let formattedValue = values.metric.formattedValue(values.normalize(Int(sample)))
                             for _ in 0..<value.count {
-                                outputString += "\(values.normalize(Int(value.value)))\n"
+                                outputString += "\(formattedValue)\n"
                             }
                         }
                     let description = values.metric.rawDescription
@@ -264,9 +265,8 @@ extension BenchmarkTool {
                     outputString += "Percentile\t" + "\(values.metric.description) \(values.scaledUnitDescriptionPretty)\n"
 
                     for percentile in 0...100 {
-                        outputString +=
-                            "\(percentile)\t"
-                            + "\(values.scale(Int(histogram.valueAtPercentile(Double(percentile)))))\n"
+                        let value = values.scale(Int(histogram.valueAtPercentile(Double(percentile))))
+                        outputString += "\(percentile)\t\(values.metric.formattedValue(value))\n"
                     }
 
                     let description = values.metric.rawDescription

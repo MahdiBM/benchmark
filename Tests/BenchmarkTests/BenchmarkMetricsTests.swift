@@ -41,6 +41,7 @@ final class BenchmarkMetricsTests: XCTestCase {
         .writeBytesPhysical,
         .instructions,
         .cycles,
+        .branchMissRate,
         .objectAllocCount,
         .retainCount,
         .releaseCount,
@@ -77,6 +78,7 @@ final class BenchmarkMetricsTests: XCTestCase {
         "writeBytesPhysical",
         "instructions",
         "cycles",
+        "branchMissRate",
         "objectAllocCount",
         "retainCount",
         "releaseCount",
@@ -95,6 +97,14 @@ final class BenchmarkMetricsTests: XCTestCase {
 
         XCTAssert(rawValues > 10)
         XCTAssert(description.count > 10)
+    }
+
+    func testBranchMissRate() {
+        XCTAssertEqual(BenchmarkMetric.branchMissRate.description, "Branch miss rate")
+        XCTAssertFalse(BenchmarkMetric.branchMissRate.useScalingFactor)
+        XCTAssertTrue(BenchmarkMetric.extended.contains(.branchMissRate))
+        XCTAssertTrue(BenchmarkMetric.all.contains(.branchMissRate))
+        XCTAssertFalse(BenchmarkMetric.default.contains(.branchMissRate))
     }
 
     func testBenchmarkTextualMetrics() throws {

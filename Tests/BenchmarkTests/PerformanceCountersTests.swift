@@ -86,6 +86,46 @@ struct PerformanceCountersTests {
     }
 
     @Test
+    func branchMissRateUsesBothDeltas() {
+        let start = PerformanceCounters(branches: counter(100), branchMisses: counter(10))
+        #expect(start.branchMissRate(to: .init(branches: counter(200), branchMisses: counter(11))) == 1)
+        #expect(start.branchMissRate(to: .init(branches: counter(108), branchMisses: counter(11))) == 12.5)
+        #expect(start.branchMissRate(to: .init(branches: counter(900), branchMisses: counter(11))) == 0.125)
+        #expect(start.branchMissRate(to: .init(branches: counter(200), branchMisses: counter(10))) == 0)
+
+        let zero = PerformanceCounters(branches: counter(0), branchMisses: counter(0))
+        #expect(zero.branchMissRate(to: .init(branches: counter(.max), branchMisses: counter(.max))) == 100)
+    }
+
+    @Test
+    func branchMissRateRequiresTwoValidCounters() {
+        let start = PerformanceCounters(branches: counter(100), branchMisses: counter(10))
+        #expect(start.branchMissRate(to: start) == nil)
+        #expect(start.branchMissRate(to: .init(branches: counter(90), branchMisses: counter(11))) == nil)
+        #expect(start.branchMissRate(to: .init(branches: counter(200), branchMisses: counter(9))) == nil)
+        #expect(start.branchMissRate(to: .init(branches: counter(101), branchMisses: counter(12))) == nil)
+        #expect(start.branchMissRate(to: .init(branches: counter(200))) == nil)
+        #expect(start.branchMissRate(to: .init(branchMisses: counter(11))) == nil)
+        #expect(PerformanceCounters().branchMissRate(to: start) == nil)
+
+        let multiplexed = counter(200, enabled: 10_000, running: 6_000)
+        #expect(start.branchMissRate(to: .init(branches: multiplexed, branchMisses: counter(11))) == nil)
+        #expect(start.branchMissRate(to: .init(branches: counter(400), branchMisses: multiplexed)) == nil)
+    }
+
+    #if os(macOS)
+    @Test
+    func branchMissRateRequiresSameThread() {
+        let start = PerformanceCounters(branches: counter(100), branchMisses: counter(10), branchThreadID: 1)
+        var stop = PerformanceCounters(branches: counter(200), branchMisses: counter(11), branchThreadID: 1)
+        #expect(start.branchMissRate(to: stop) == 1)
+
+        stop.branchThreadID = 2
+        #expect(start.branchMissRate(to: stop) == nil)
+    }
+    #endif
+
+    @Test
     func countersAreValidatedIndependently() {
         let start = PerformanceCounters(instructions: counter(100), cycles: counter(200))
         let stop = PerformanceCounters(instructions: counter(80), cycles: counter(280))

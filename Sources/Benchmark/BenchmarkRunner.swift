@@ -348,6 +348,14 @@ public struct BenchmarkRunner: AsyncParsableCommand, BenchmarkRunnerReadWrite { 
                         return
                     }
 
+                    #if os(macOS)
+                    if let reason = benchmarkExecutor.operatingSystemStatsProducer.branchCounterWarning(for: results),
+                        suppressMetricWarnings == false
+                    {
+                        writeToStandardError("Warning: benchmark `\(benchmark.name)` omitted branchMissRate. \(reason)")
+                    }
+                    #endif
+
                     if let report = benchmark.allocationStackReport {
                         try channel.write(.allocationStacks(benchmark: benchmark, report: report))
                         if debug {
@@ -368,8 +376,9 @@ public struct BenchmarkRunner: AsyncParsableCommand, BenchmarkRunnerReadWrite { 
                         print("Debug results for \(benchmark.name):")
                         print("")
                         results.forEach { result in
-                            print("\(result.metric):")
-                            print("\(result.statistics.histogram)")
+                            let unit = result.metric.isPercentage ? " \(result.unitDescriptionPretty)" : ""
+                            print("\(result.metric)\(unit):")
+                            print(result.histogramDescription)
                             print("")
                         }
                         print("")

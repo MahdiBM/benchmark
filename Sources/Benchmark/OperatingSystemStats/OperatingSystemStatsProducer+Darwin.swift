@@ -23,6 +23,9 @@ final class OperatingSystemStatsProducer: Sendable {
     /// Written by the sampling thread, read by the benchmark thread.
     let sampling = Mutex(SamplingState())
     let pid = getpid()
+    #if os(macOS)
+    private let performanceCounters = Mutex(PerformanceCounterState())
+    #endif
 
     enum RunState {
         case running
@@ -241,6 +244,12 @@ final class OperatingSystemStatsProducer: Sendable {
             #else
             return false
             #endif
+        case .branchMissRate:
+            #if os(macOS)
+            return performanceCounters.withLock { $0.branchCounterStatus == 0 }
+            #else
+            return false
+            #endif
         case .readSyscalls:
             return false
         case .writeBytesLogical:
@@ -255,6 +264,53 @@ final class OperatingSystemStatsProducer: Sendable {
         return false
         #endif
     }
+}
+
+extension OperatingSystemStatsProducer {
+    #if os(macOS)
+    private struct PerformanceCounterState {
+        var needsRusage = true
+        var branchCounters: OpaquePointer?
+        var branchCounterStatus: Int32?
+        var branchCounterReadError: Int32?
+    }
+
+    func branchCounterWarning(for results: [BenchmarkResult]) -> String? {
+        guard results.contains(where: { $0.metric == .branchMissRate }) == false else { return nil }
+        switch performanceCounters.withLock({ $0.branchCounterReadError ?? $0.branchCounterStatus }) {
+        case nil:
+            return nil
+        case EPERM, EACCES:
+            return """
+                macOS denied PMU counter access. Counters such as branch-missed normally require root privileges on macOS.
+                Consider using `sudo` and/or `--disable-sandbox`. Example: `sudo swift package --disable-sandbox benchmark`.
+                """
+        case EBUSY:
+            return "The PMU counters are already in use."
+        case 0:
+            return "No valid samples from the PMU counters were recorded on the same thread."
+        default:
+            return "The required PMU counters are unavailable on this Mac."
+        }
+    }
+
+    func configurePerformanceCounters(_ metrics: [BenchmarkMetric]) {
+        performanceCounters.withLock { state in
+            guard state.branchCounters == nil else { return }
+            state = PerformanceCounterState(needsRusage: metrics.contains(.instructions) || metrics.contains(.cycles))
+            if metrics.contains(.branchMissRate) {
+                state.branchCounterStatus = CDarwinBranchCountersEnable(&state.branchCounters)
+            }
+        }
+    }
+
+    func disableBranchCounters() {
+        performanceCounters.withLock { state in
+            CDarwinBranchCountersDisable(state.branchCounters)
+            state.branchCounters = nil
+        }
+    }
+    #endif
 
     func enablePerformanceCounters() {
     }
@@ -267,11 +323,24 @@ final class OperatingSystemStatsProducer: Sendable {
 
     func makePerformanceCounters() -> PerformanceCounters {
         #if os(macOS)
-        let performanceCounters = getRusage()
-        return .init(
-            instructions: .init(value: performanceCounters?.ri_instructions),
-            cycles: .init(value: performanceCounters?.ri_cycles)
-        )
+        return performanceCounters.withLock { state in
+            let usage = state.needsRusage ? getRusage() : nil
+            var counters = PerformanceCounters(
+                instructions: .init(value: usage?.ri_instructions),
+                cycles: .init(value: usage?.ri_cycles)
+            )
+            guard let handle = state.branchCounters else { return counters }
+            var values = branchCounters()
+            let status = CDarwinBranchCountersCurrent(handle, &values)
+            guard status == 0 else {
+                state.branchCounterReadError = status
+                return counters
+            }
+            counters.branches.value = values.branches
+            counters.branchMisses.value = values.branchMisses
+            counters.branchThreadID = values.threadID
+            return counters
+        }
         #else
         return .init()
         #endif

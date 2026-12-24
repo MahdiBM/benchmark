@@ -17,6 +17,15 @@ import TextTable
 private let percentileWidth = 9
 private let maxDescriptionWidth = 100
 
+extension BenchmarkMetric {
+    func formattedValue(_ value: Int) -> String {
+        if isPercentage {
+            return (Double(value) / histogramScale).description
+        }
+        return value.description
+    }
+}
+
 extension OutputFormat {
     var tableStyle: TextTableStyle.Type {
         if case .markdown = self {
@@ -71,12 +80,12 @@ extension BenchmarkTool {
         }
     }
 
-    private func formatLargeNumber(_ value: Int) -> String {
+    private func formatLargeNumber(_ value: Int, metric: BenchmarkMetric? = nil) -> String {
         if abs(value) >= 10_000_000 { // 8 digits or more
             let doubleValue = Double(value)
             return String(format: "%.2e", doubleValue)
         }
-        return "\(value)"
+        return metric?.formattedValue(value) ?? value.description
     }
 
     private func formatTableEntry(_ base: Int, _ comparison: Int, _ reversePolarity: Bool = false) -> Int {
@@ -124,6 +133,7 @@ extension BenchmarkTool {
         var description: String
         var percentiles: Percentiles
         var samples: Int
+        var metric: BenchmarkMetric
     }
 
     private func _prettyPrint(
@@ -136,40 +146,40 @@ extension BenchmarkTool {
         let table = TextTable<ScaledResults> {
             [
                 Column(title: title, value: "\($0.description)", width: width, align: .left),
-                Column(title: "p0", value: formatLargeNumber($0.percentiles.p0), width: percentileWidth, align: .right),
+                Column(title: "p0", value: formatLargeNumber($0.percentiles.p0, metric: $0.metric), width: percentileWidth, align: .right),
                 Column(
                     title: "p25",
-                    value: formatLargeNumber($0.percentiles.p25),
+                    value: formatLargeNumber($0.percentiles.p25, metric: $0.metric),
                     width: percentileWidth,
                     align: .right
                 ),
                 Column(
                     title: "p50",
-                    value: formatLargeNumber($0.percentiles.p50),
+                    value: formatLargeNumber($0.percentiles.p50, metric: $0.metric),
                     width: percentileWidth,
                     align: .right
                 ),
                 Column(
                     title: "p75",
-                    value: formatLargeNumber($0.percentiles.p75),
+                    value: formatLargeNumber($0.percentiles.p75, metric: $0.metric),
                     width: percentileWidth,
                     align: .right
                 ),
                 Column(
                     title: "p90",
-                    value: formatLargeNumber($0.percentiles.p90),
+                    value: formatLargeNumber($0.percentiles.p90, metric: $0.metric),
                     width: percentileWidth,
                     align: .right
                 ),
                 Column(
                     title: "p99",
-                    value: formatLargeNumber($0.percentiles.p99),
+                    value: formatLargeNumber($0.percentiles.p99, metric: $0.metric),
                     width: percentileWidth,
                     align: .right
                 ),
                 Column(
                     title: "p100",
-                    value: formatLargeNumber($0.percentiles.p100),
+                    value: formatLargeNumber($0.percentiles.p100, metric: $0.metric),
                     width: percentileWidth,
                     align: .right
                 ),
@@ -212,7 +222,8 @@ extension BenchmarkTool {
                 ScaledResults(
                     description: description,
                     percentiles: resultPercentiles,
-                    samples: result.metrics.statistics.measurementCount
+                    samples: result.metrics.statistics.measurementCount,
+                    metric: metrics.metric
                 )
             )
         }
@@ -376,43 +387,43 @@ extension BenchmarkTool {
                                     Column(title: title, value: "\($0.description)", width: width, align: .center),
                                     Column(
                                         title: "p0",
-                                        value: formatLargeNumber($0.percentiles.p0),
+                                        value: formatLargeNumber($0.percentiles.p0, metric: $0.metric),
                                         width: percentileWidth,
                                         align: .right
                                     ),
                                     Column(
                                         title: "p25",
-                                        value: formatLargeNumber($0.percentiles.p25),
+                                        value: formatLargeNumber($0.percentiles.p25, metric: $0.metric),
                                         width: percentileWidth,
                                         align: .right
                                     ),
                                     Column(
                                         title: "p50",
-                                        value: formatLargeNumber($0.percentiles.p50),
+                                        value: formatLargeNumber($0.percentiles.p50, metric: $0.metric),
                                         width: percentileWidth,
                                         align: .right
                                     ),
                                     Column(
                                         title: "p75",
-                                        value: formatLargeNumber($0.percentiles.p75),
+                                        value: formatLargeNumber($0.percentiles.p75, metric: $0.metric),
                                         width: percentileWidth,
                                         align: .right
                                     ),
                                     Column(
                                         title: "p90",
-                                        value: formatLargeNumber($0.percentiles.p90),
+                                        value: formatLargeNumber($0.percentiles.p90, metric: $0.metric),
                                         width: percentileWidth,
                                         align: .right
                                     ),
                                     Column(
                                         title: "p99",
-                                        value: formatLargeNumber($0.percentiles.p99),
+                                        value: formatLargeNumber($0.percentiles.p99, metric: $0.metric),
                                         width: percentileWidth,
                                         align: .right
                                     ),
                                     Column(
                                         title: "p100",
-                                        value: formatLargeNumber($0.percentiles.p100),
+                                        value: formatLargeNumber($0.percentiles.p100, metric: $0.metric),
                                         width: percentileWidth,
                                         align: .right
                                     ),
@@ -452,7 +463,8 @@ extension BenchmarkTool {
                                 ScaledResults(
                                     description: baseBaselineName,
                                     percentiles: basePercentiles,
-                                    samples: base.statistics.measurementCount
+                                    samples: base.statistics.measurementCount,
+                                    metric: frame.metric
                                 )
                             )
 
@@ -468,7 +480,8 @@ extension BenchmarkTool {
                                 ScaledResults(
                                     description: comparisonBaselineName,
                                     percentiles: resultPercentiles,
-                                    samples: result.statistics.measurementCount
+                                    samples: result.statistics.measurementCount,
+                                    metric: frame.metric
                                 )
                             )
 
@@ -486,7 +499,8 @@ extension BenchmarkTool {
                                 ScaledResults(
                                     description: BenchmarkMetric.delta.description,
                                     percentiles: deltaPercentiles,
-                                    samples: samples
+                                    samples: samples,
+                                    metric: frame.metric
                                 )
                             )
 
@@ -534,7 +548,8 @@ extension BenchmarkTool {
                                 ScaledResults(
                                     description: "Improvement %",
                                     percentiles: percentageDeltaPercentiles,
-                                    samples: samples
+                                    samples: samples,
+                                    metric: .deltaPercentage
                                 )
                             )
 
@@ -598,7 +613,8 @@ extension BenchmarkTool {
                         case .absolute, .range: "Δ"
                         case .relative: "%"
                         }
-                    let unitDescription = metric.countable ? $0.units.description : $0.units.timeDescription
+                    let unitDescription =
+                        metric.isPercentage ? "%" : (metric.countable ? $0.units.description : $0.units.timeDescription)
                     columns.append(
                         Column(
                             title: "\(metric.description) (\(unitDescription), \(sign))",
@@ -616,17 +632,17 @@ extension BenchmarkTool {
                     let tolerance: String?
                     switch $0.deviation {
                     case .absolute(let compareTo, let diff, let tol):
-                        comparisonValue = "\(compareTo)"
-                        difference = diff.description
-                        tolerance = tol.description
+                        comparisonValue = metric.formattedValue(compareTo)
+                        difference = metric.formattedValue(diff)
+                        tolerance = metric.formattedValue(tol)
                     case .relative(let compareTo, let diff, let tol):
-                        comparisonValue = "\(compareTo)"
+                        comparisonValue = metric.formattedValue(compareTo)
                         difference = Statistics.roundToDecimalPlaces(diff, 2).description
                         tolerance = Statistics.roundToDecimalPlaces(tol, 2).description
                     case .range(let min, let max):
-                        comparisonValue = "\(min) ... \(max)"
+                        comparisonValue = "\(metric.formattedValue(min)) ... \(metric.formattedValue(max))"
                         let diff = baseValue >= max ? baseValue - max : baseValue - min
-                        difference = "\(diff)"
+                        difference = metric.formattedValue(diff)
                         tolerance = nil
                     }
 
@@ -639,7 +655,7 @@ extension BenchmarkTool {
                         ),
                         Column(
                             title: comparingBaselineName,
-                            value: baseValue,
+                            value: metric.formattedValue(baseValue),
                             width: percentileWidth,
                             align: .right
                         ),

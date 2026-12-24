@@ -13,8 +13,27 @@
 #ifndef CDarwinOperatingSystemStats_h
 #define CDarwinOperatingSystemStats_h
 
+#include <TargetConditionals.h>
+#include <stdint.h>
+
 #if __has_include(<libproc.h>)
 #include <libproc.h>
+#endif
+
+#if TARGET_OS_OSX
+
+struct CDarwinBranchCounters;
+
+struct branchCounters {
+    uint64_t branches;
+    uint64_t branchMisses;
+    uint64_t threadID;
+};
+
+int CDarwinBranchCountersEnable(struct CDarwinBranchCounters **counters);
+int CDarwinBranchCountersCurrent(struct CDarwinBranchCounters *counters, struct branchCounters *values);
+void CDarwinBranchCountersDisable(struct CDarwinBranchCounters *counters);
+
 #endif
 
 #endif /* CDarwinOperatingSystemStats_h */
